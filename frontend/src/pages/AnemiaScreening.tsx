@@ -283,7 +283,7 @@ export default function AnemiaScreening() {
             guidance={t("screening.guidance_eyelid")}
             state={eyelid}
             inputRef={eyelidRef}
-            capture="environment"
+            capture="user"
             onChange={(e) => {
               setApiError(null);
               handleFile(e, setEyelid);
@@ -298,7 +298,7 @@ export default function AnemiaScreening() {
             guidance={t("screening.guidance_nail")}
             state={nail}
             inputRef={nailRef}
-            capture="environment"
+            capture="user"
             onChange={(e) => {
               setApiError(null);
               handleFile(e, setNail);
