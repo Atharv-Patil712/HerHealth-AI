@@ -1,17 +1,28 @@
 import { useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Upload, X, AlertTriangle, Info, CheckCircle, Loader2 } from "lucide-react";
+import { Upload, X, AlertTriangle, Info, CheckCircle, Loader2, FileImage } from "lucide-react";
 import { api } from "../lib/api";
 
-const MAX_SIZE_MB = 5;
+const MAX_SIZE_MB = 5; // limit AFTER client-side compression
+const MAX_RAW_SIZE_MB = 25; // sanity cap before compression
+const MAX_DIMENSION = 1600;
 // Android camera/gallery sometimes reports an empty MIME type for JPEG photos,
 // so we also check the file extension as a fallback.
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp|heic|heif)$/i;
+const HEIC_PATTERN = /\.(heic|heif)$/i;
+
+type Tier = "Low" | "Moderate" | "High";
+
+const TIER_COLORS: Record<Tier, string> = {
+  Low: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  Moderate: "bg-amber-50 text-amber-800 border-amber-200",
+  High: "bg-rose-50 text-rose-800 border-rose-200",
+};
 
 interface UploadState {
   file: File | null;
-  preview: string | null;
+  preview: string | null; // null with a file set = no preview available (e.g. HEIC)
   error: string | null;
 }
 
@@ -29,7 +40,7 @@ interface ScreeningResult {
   estimated_hemoglobin_g_dl: number;
   is_anemic_flag: boolean;
   heads_agree: boolean;
-  risk_tier: "Low" | "Moderate" | "High";
+  risk_tier: Tier;
   disclaimer: string;
 }
 
@@ -37,13 +48,55 @@ interface NailScreeningResult {
   nail_model: string;
   nail_anemia_probability: number;
   nail_is_anemic: boolean;
-  risk_tier: "Low" | "Moderate" | "High";
+  risk_tier: Tier;
   record_id: number;
 }
 
+// null = that request failed; the other result is still shown.
 interface ScreeningResults {
-  eyelid: ScreeningResult;
-  nail: NailScreeningResult;
+  eyelid: ScreeningResult | null;
+  nail: NailScreeningResult | null;
+}
+
+function isHeic(file: File) {
+  return /image\/hei[cf]/i.test(file.type) || HEIC_PATTERN.test(file.name);
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Downscale large photos to JPEG. HEIC can't be decoded by most browsers, so it passes through. */
+async function compressImage(file: File): Promise<File> {
+  if (isHeic(file)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= MAX_SIZE_MB * 1024 * 1024) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file; // fall back to the original; size check below still applies
+  }
 }
 
 export default function AnemiaScreening() {
@@ -58,28 +111,51 @@ export default function AnemiaScreening() {
   const eyelidRef = useRef<HTMLInputElement>(null);
   const nailRef = useRef<HTMLInputElement>(null);
 
-  function handleFile(
+  async function handleFile(
     e: React.ChangeEvent<HTMLInputElement>,
     setter: (s: UploadState) => void
   ) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // Android gallery/camera apps sometimes report an empty MIME type for JPEG;
-    // fall back to checking the file extension before rejecting the file.
-    const typeOk = ALLOWED_TYPES.includes(file.type) || ALLOWED_EXTENSIONS.test(file.name);
+    const input = e.target;
+    const original = input.files?.[0];
+    // Reset so selecting the same file again (after remove / error) still fires onChange.
+    input.value = "";
+    if (!original) return;
+
+    const typeOk = ALLOWED_TYPES.includes(original.type) || ALLOWED_EXTENSIONS.test(original.name);
     if (!typeOk) {
-      setter({ file: null, preview: null, error: t("forms.upload.type_limit", { types: "JPEG, PNG, WebP, HEIC" }) });
+      setter({
+        file: null,
+        preview: null,
+        error: t("forms.upload.type_limit", { types: "JPEG, PNG, WebP, HEIC" }),
+      });
       return;
     }
+    if (original.size > MAX_RAW_SIZE_MB * 1024 * 1024) {
+      setter({
+        file: null,
+        preview: null,
+        error: t("forms.upload.size_limit", { max_size: MAX_RAW_SIZE_MB }),
+      });
+      return;
+    }
+
+    const file = await compressImage(original);
     if (file.size > MAX_SIZE_MB * 1024 * 1024) {
-      setter({ file: null, preview: null, error: t("forms.upload.size_limit", { max_size: MAX_SIZE_MB }) });
+      setter({
+        file: null,
+        preview: null,
+        error: t("forms.upload.size_limit", { max_size: MAX_SIZE_MB }),
+      });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setter({ file, preview: ev.target?.result as string, error: null });
-    };
-    reader.readAsDataURL(file);
+
+    try {
+      // HEIC can't render in most browsers: no preview, UploadZone shows a filename placeholder.
+      const preview = isHeic(file) ? null : await readAsDataUrl(file);
+      setter({ file, preview, error: null });
+    } catch {
+      setter({ file: null, preview: null, error: t("forms.upload.read_failed", { defaultValue: "Could not read this file. Please try another photo." }) });
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -102,105 +178,157 @@ export default function AnemiaScreening() {
       const nailForm = new FormData();
       nailForm.append("file", nail.file);
 
-      const eyelidResult = await api.postForm<ScreeningResult>(
-        "/api/screenings/analyze",
-        eyelidForm
-      );
-      const nailResult = await api.postForm<NailScreeningResult>(
-        "/api/screenings/analyze-nail",
-        nailForm
-      );
-      setResult({ eyelid: eyelidResult, nail: nailResult });
-    } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : "Network error. Unable to reach the screening service. Please check your connection and try again."
-      );
+      // Run in parallel; one failure must not discard the other result.
+      const [eyelidRes, nailRes] = await Promise.allSettled([
+        api.postForm<ScreeningResult>("/api/screenings/analyze", eyelidForm),
+        api.postForm<NailScreeningResult>("/api/screenings/analyze-nail", nailForm),
+      ]);
+
+      if (eyelidRes.status === "rejected" && nailRes.status === "rejected") {
+        console.error("Screening failed", eyelidRes.reason, nailRes.reason);
+        // Stay on the form so the user can retry without re-selecting photos.
+        setApiError(
+          t("screening.service_error", {
+            defaultValue:
+              "Unable to reach the screening service. Please check your connection and try again.",
+          })
+        );
+        return;
+      }
+
+      if (eyelidRes.status === "rejected") console.error("Eyelid analysis failed", eyelidRes.reason);
+      if (nailRes.status === "rejected") console.error("Nail analysis failed", nailRes.reason);
+
+      setResult({
+        eyelid: eyelidRes.status === "fulfilled" ? eyelidRes.value : null,
+        nail: nailRes.status === "fulfilled" ? nailRes.value : null,
+      });
     } finally {
       setLoading(false);
     }
   }
 
   if (result) {
-    const eyelidResult = result.eyelid;
-    const nailResult = result.nail;
-    const isUncertain = !eyelidResult.roi_detected || !eyelidResult.heads_agree;
-    const tierColors = {
-      Low: "bg-emerald-50 text-emerald-800 border-emerald-200",
-      Moderate: "bg-amber-50 text-amber-800 border-amber-200",
-      High: "bg-rose-50 text-rose-800 border-rose-200",
-    }[eyelidResult.risk_tier] || "bg-pink/10 text-deep border-pink/30";
-    const nailTierColors = {
-      Low: "bg-emerald-50 text-emerald-800 border-emerald-200",
-      Moderate: "bg-amber-50 text-amber-800 border-amber-200",
-      High: "bg-rose-50 text-rose-800 border-rose-200",
-    }[nailResult.risk_tier] || "bg-pink/10 text-deep border-pink/30";
+    const { eyelid: eyelidResult, nail: nailResult } = result;
+    const roiMissing = eyelidResult ? !eyelidResult.roi_detected : false;
+    const headsDisagree = eyelidResult ? eyelidResult.roi_detected && !eyelidResult.heads_agree : false;
 
     return (
       <div className="page-container py-12 max-w-lg">
         <div className="bg-white rounded-xl border border-border shadow-soft p-8">
           <div className="text-center mb-6">
             <CheckCircle size={40} className="mx-auto text-sage mb-3" />
-            <h2 className="font-serif text-section text-ink">Screening Assessment</h2>
-            <p className="text-xs text-ink/60 mt-1">Eyelid model: {eyelidResult.model}</p>
+            <h2 className="font-serif text-section text-ink">
+              {t("screening.result_title", { defaultValue: "Screening Assessment" })}
+            </h2>
           </div>
 
           <div className="space-y-4 mb-6">
-            <div className="flex items-center justify-between p-4 rounded-lg bg-blush border border-border">
-              <span className="text-sm font-medium text-ink">Inner eyelid risk tier</span>
-              <span className={`text-xs px-3 py-1 font-semibold rounded-full border ${tierColors}`}>
-                {eyelidResult.risk_tier} Risk
-              </span>
-            </div>
+            {/* ---------- Eyelid ---------- */}
+            {!eyelidResult && (
+              <ErrorBox>
+                {t("screening.eyelid_failed", {
+                  defaultValue:
+                    "The inner eyelid analysis failed. Please start over and try again.",
+                })}
+              </ErrorBox>
+            )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-4 rounded-lg bg-blush border border-border text-center">
-                <span className="text-xs text-ink/60 block mb-1">Inner eyelid estimated hemoglobin</span>
-                <span className="text-xl font-bold text-ink">
-                  {eyelidResult.estimated_hemoglobin_g_dl.toFixed(1)}{" "}
-                  <span className="text-xs font-normal text-ink/60">g/dL</span>
-                </span>
-              </div>
+            {eyelidResult && roiMissing && (
+              <ErrorBox>
+                {t("screening.roi_missing", {
+                  defaultValue:
+                    "We could not clearly locate the inner eyelid in your photo, so no result is shown. Please retake it in bright, even light, or get a clinical CBC blood test.",
+                })}
+              </ErrorBox>
+            )}
 
-              <div className="p-4 rounded-lg bg-blush border border-border text-center">
-                <span className="text-xs text-ink/60 block mb-1">Inner eyelid anemia probability</span>
-                <span className="text-xl font-bold text-ink">
-                  {(eyelidResult.anemia_probability * 100).toFixed(1)}%
-                </span>
-              </div>
-            </div>
+            {eyelidResult && !roiMissing && (
+              <>
+                <div className="flex items-center justify-between p-4 rounded-lg bg-blush border border-border">
+                  <span className="text-sm font-medium text-ink">
+                    {t("screening.eyelid_tier", { defaultValue: "Inner eyelid risk tier" })}
+                  </span>
+                  {headsDisagree ? (
+                    <span className="text-xs px-3 py-1 font-semibold rounded-full border bg-gray-50 text-gray-700 border-gray-200">
+                      {t("screening.inconclusive", { defaultValue: "Inconclusive" })}
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-xs px-3 py-1 font-semibold rounded-full border ${
+                        TIER_COLORS[eyelidResult.risk_tier] ?? "bg-pink/10 text-deep border-pink/30"
+                      }`}
+                    >
+                      {eyelidResult.risk_tier} Risk
+                    </span>
+                  )}
+                </div>
 
-            <div className="p-4 rounded-lg bg-blush border border-border">
-              <div className="flex items-center justify-between gap-3 mb-2">
-                <span className="text-sm font-medium text-ink">Fingernail model estimate</span>
-                <span className={`text-xs px-3 py-1 font-semibold rounded-full border ${nailTierColors}`}>
-                  {nailResult.risk_tier} Risk
-                </span>
-              </div>
-              <p className="text-sm text-ink">
-                Anemia probability: {(nailResult.nail_anemia_probability * 100).toFixed(1)}%
-              </p>
-              <p className="text-xs text-ink/60 mt-2">
-                {t("screening.nail_validation_notice")}
-              </p>
-            </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-4 rounded-lg bg-blush border border-border text-center">
+                    <span className="text-xs text-ink/60 block mb-1">
+                      {t("screening.est_hb", { defaultValue: "Approx. hemoglobin (rough estimate)" })}
+                    </span>
+                    <span className="text-xl font-bold text-ink">
+                      ~{(Math.round(eyelidResult.estimated_hemoglobin_g_dl * 2) / 2).toFixed(1)}{" "}
+                      <span className="text-xs font-normal text-ink/60">g/dL</span>
+                    </span>
+                  </div>
 
-            {isUncertain && (
-              <div className="p-3.5 rounded-lg bg-cream border border-deep/20 flex items-start gap-2.5 text-xs text-deep">
-                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-                <span>
-                  {!eyelidResult.roi_detected
-                    ? "The conjunctiva was not clearly segmented. We recommend retaking the photo in bright light or getting a clinical CBC blood test."
-                    : "The probability model and hemoglobin estimator produced diverging assessments. We recommend retaking the photo or consulting a clinician for a CBC blood test."}
-                </span>
+                  <div className="p-4 rounded-lg bg-blush border border-border text-center">
+                    <span className="text-xs text-ink/60 block mb-1">
+                      {t("screening.eyelid_prob", { defaultValue: "Inner eyelid anemia probability" })}
+                    </span>
+                    <span className="text-xl font-bold text-ink">
+                      {(eyelidResult.anemia_probability * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                </div>
+
+                {headsDisagree && (
+                  <WarnBox>
+                    {t("screening.heads_disagree", {
+                      defaultValue:
+                        "The probability model and hemoglobin estimator disagree, so no risk tier is given. Please retake the photo or get a clinical CBC blood test.",
+                    })}
+                  </WarnBox>
+                )}
+              </>
+            )}
+
+            {/* ---------- Nail (experimental, deliberately not styled as a risk tier) ---------- */}
+            {!nailResult ? (
+              <ErrorBox>
+                {t("screening.nail_failed", {
+                  defaultValue: "The fingernail analysis failed. Only the eyelid result is available.",
+                })}
+              </ErrorBox>
+            ) : (
+              <div className="p-4 rounded-lg bg-blush border border-dashed border-border">
+                <div className="flex items-center justify-between gap-3 mb-2">
+                  <span className="text-sm font-medium text-ink">
+                    {t("screening.nail_title", { defaultValue: "Fingernail model" })}
+                  </span>
+                  <span className="text-xs px-3 py-1 font-semibold rounded-full border bg-gray-50 text-gray-700 border-gray-200">
+                    {t("screening.experimental", { defaultValue: "Experimental" })}
+                  </span>
+                </div>
+                <p className="text-sm text-ink">
+                  {t("screening.nail_prob", { defaultValue: "Anemia probability" })}:{" "}
+                  {(nailResult.nail_anemia_probability * 100).toFixed(0)}%
+                </p>
+                <p className="text-xs text-ink/60 mt-2">{t("screening.nail_validation_notice")}</p>
               </div>
             )}
 
-            <div className="p-3.5 rounded-lg bg-blush/60 border border-border text-xs text-ink/70 leading-relaxed">
-              <p className="font-medium text-ink mb-1">Important Notice</p>
-              <p>{eyelidResult.disclaimer}</p>
-            </div>
+            {eyelidResult && (
+              <div className="p-3.5 rounded-lg bg-blush/60 border border-border text-xs text-ink/70 leading-relaxed">
+                <p className="font-medium text-ink mb-1">
+                  {t("screening.important_notice", { defaultValue: "Important Notice" })}
+                </p>
+                <p>{eyelidResult.disclaimer}</p>
+              </div>
+            )}
           </div>
 
           <button
@@ -214,7 +342,7 @@ export default function AnemiaScreening() {
             }}
             className="w-full py-2.5 bg-deep text-white text-sm font-medium rounded-lg hover:bg-pink transition-colors"
           >
-            Start over
+            {t("screening.start_over", { defaultValue: "Start over" })}
           </button>
         </div>
       </div>
@@ -224,7 +352,6 @@ export default function AnemiaScreening() {
   return (
     <div className="page-container py-8 max-w-2xl">
       <div className="mb-8">
-        <p className="text-xs font-semibold text-pink uppercase tracking-wider mb-2">{t("screening.title")}</p>
         <h1 className="text-display-md font-serif text-ink">{t("screening.title")}</h1>
         <p className="text-ink/60 mt-2">{t("screening.subtitle")}</p>
       </div>
@@ -259,68 +386,97 @@ export default function AnemiaScreening() {
             className="mt-0.5 w-4 h-4 accent-deep"
           />
           <span className="text-sm text-ink">
-            I understand this is a prototype screening tool, and that a clinical CBC blood test is required for definitive medical diagnosis.
+            {t("screening.consent_checkbox", {
+              defaultValue:
+                "I understand this is a prototype screening tool, and that a clinical CBC blood test is required for definitive medical diagnosis.",
+            })}
           </span>
         </label>
       </div>
 
       {/* Error message */}
       {apiError && (
-        <div className="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-3">
+        <div
+          role="alert"
+          className="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-3"
+        >
           <AlertTriangle size={18} className="shrink-0 mt-0.5 text-rose-600" />
           <div className="text-sm leading-relaxed">
-            <p className="font-semibold mb-0.5">Screening Notice</p>
+            <p className="font-semibold mb-0.5">
+              {t("screening.notice_heading", { defaultValue: "Screening Notice" })}
+            </p>
             <p>{apiError}</p>
           </div>
         </div>
       )}
 
-      {/* Upload form */}
-      <form onSubmit={handleSubmit} className={!consented ? "opacity-50 pointer-events-none" : ""}>
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
-          <UploadZone
-            label={t("screening.upload_eyelid")}
-            guidance={t("screening.guidance_eyelid")}
-            state={eyelid}
-            inputRef={eyelidRef}
-            capture="user"
-            onChange={(e) => {
-              setApiError(null);
-              handleFile(e, setEyelid);
-            }}
-            onRemove={() => {
-              setApiError(null);
-              setEyelid(emptyUpload());
-            }}
-          />
-          <UploadZone
-            label={t("screening.upload_nail")}
-            guidance={t("screening.guidance_nail")}
-            state={nail}
-            inputRef={nailRef}
-            capture="user"
-            onChange={(e) => {
-              setApiError(null);
-              handleFile(e, setNail);
-            }}
-            onRemove={() => {
-              setApiError(null);
-              setNail(emptyUpload());
-            }}
-          />
-        </div>
-
-        <p className="text-xs text-ink/60 mb-4">{t("screening.nail_validation_notice")}</p>
-
-        <button
-          type="submit"
-          disabled={loading || !consented}
-          className="w-full py-3 bg-deep text-white text-sm font-medium rounded-lg hover:bg-pink transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+      {/* Upload form. <fieldset disabled> blocks keyboard access too, unlike pointer-events-none. */}
+      <form onSubmit={handleSubmit}>
+        <fieldset
+          disabled={!consented || loading}
+          className={`border-0 p-0 m-0 min-w-0 ${!consented ? "opacity-50" : ""}`}
         >
-          {loading && <Loader2 size={16} className="animate-spin" />}
-          {loading ? t("screening.analyzing") : t("screening.submit")}
-        </button>
+          <div className="grid md:grid-cols-2 gap-6 mb-8">
+            <UploadZone
+              label={t("screening.upload_eyelid")}
+              guidance={t("screening.guidance_eyelid")}
+              state={eyelid}
+              inputRef={eyelidRef}
+              onChange={(e) => {
+                setApiError(null);
+                void handleFile(e, setEyelid);
+              }}
+              onRemove={() => {
+                setApiError(null);
+                setEyelid(emptyUpload());
+              }}
+            />
+            <UploadZone
+              label={t("screening.upload_nail")}
+              guidance={t("screening.guidance_nail")}
+              state={nail}
+              inputRef={nailRef}
+              onChange={(e) => {
+                setApiError(null);
+                void handleFile(e, setNail);
+              }}
+              onRemove={() => {
+                setApiError(null);
+                setNail(emptyUpload());
+              }}
+            />
+          </div>
+
+          <p className="text-xs text-ink/60 mb-4">{t("screening.nail_validation_notice")}</p>
+
+          <button
+            type="submit"
+            disabled={loading || !consented}
+            className="w-full py-3 bg-deep text-white text-sm font-medium rounded-lg hover:bg-pink transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            {loading && <Loader2 size={16} className="animate-spin" />}
+            {loading ? t("screening.analyzing") : t("screening.submit")}
+          </button>
+        </fieldset>
       </form>
+    </div>
+  );
+}
+
+function ErrorBox({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-800">
+      <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function WarnBox({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="p-3.5 rounded-lg bg-cream border border-deep/20 flex items-start gap-2.5 text-xs text-deep">
+      <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+      <span>{children}</span>
     </div>
   );
 }
@@ -332,7 +488,6 @@ function UploadZone({
   inputRef,
   onChange,
   onRemove,
-  capture,
 }: {
   label: string;
   guidance: string;
@@ -340,8 +495,6 @@ function UploadZone({
   inputRef: React.RefObject<HTMLInputElement>;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemove: () => void;
-  /** Pass "environment" to open the rear camera by default on mobile */
-  capture?: "environment" | "user";
 }) {
   const { t } = useTranslation();
 
@@ -350,9 +503,17 @@ function UploadZone({
       <p className="text-sm font-medium text-ink mb-2">{label}</p>
       <p className="text-xs text-ink/50 mb-3 leading-relaxed">{guidance}</p>
 
-      {state.preview ? (
+      {state.file ? (
         <div className="relative rounded-xl overflow-hidden border border-border">
-          <img src={state.preview} alt="Upload preview" className="w-full h-40 object-cover" />
+          {state.preview ? (
+            <img src={state.preview} alt="Upload preview" className="w-full h-40 object-cover" />
+          ) : (
+            // No preview available (HEIC): show a placeholder so the user knows the file was accepted.
+            <div className="w-full h-40 bg-blush flex flex-col items-center justify-center gap-2 text-ink/60 px-4">
+              <FileImage size={28} />
+              <span className="text-xs text-center break-all">{state.file.name}</span>
+            </div>
+          )}
           <button
             type="button"
             onClick={onRemove}
@@ -375,16 +536,19 @@ function UploadZone({
       )}
 
       {state.error && (
-        <p className="text-xs text-red-600 mt-2">{state.error}</p>
+        <p role="alert" className="text-xs text-red-600 mt-2">
+          {state.error}
+        </p>
       )}
 
-      {/* accept includes image/* so Android camera roll is not filtered out;
-          the HEIC extensions are added for iOS Safari which uses extension matching. */}
+      {/* No `capture` attribute: on Android it forces the camera and hides the gallery.
+          Without it the OS picker offers both camera and gallery.
+          accept includes image/* so the camera roll isn't filtered out;
+          HEIC extensions are added for iOS Safari, which uses extension matching. */}
       <input
         ref={inputRef}
         type="file"
         accept="image/*,.heic,.heif"
-        capture={capture}
         onChange={onChange}
         className="hidden"
       />
