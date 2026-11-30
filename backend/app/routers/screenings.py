@@ -5,7 +5,7 @@ Design decisions
 ----------------
 - Both routes are plain `def` (not async): FastAPI runs them in a threadpool
   worker so the blocking forward pass does not block the event loop.
-- _infer_semaphore serialises full screening requests, including image decode,
+- _inference_semaphore serialises full screening requests, including image decode,
   to prevent concurrent uploads from multiplying image memory.
 - Upload cap: MAX_UPLOAD_BYTES (5 MB). Caller gets HTTP 413 beyond that.
 - Images retain their decoded pixels before the models' existing resizes;
@@ -78,7 +78,7 @@ def _dbg(label: str) -> None:
 unified_model: HerHealthUnifiedModel | None = None
 MODEL_NAME: str = "HerHealthUnifiedAnemiaModel"
 _model_lock = threading.Lock()
-_infer_semaphore = threading.Semaphore(1)
+_inference_semaphore = threading.Semaphore(1)
 
 
 def _get_model() -> tuple[HerHealthUnifiedModel, str]:
@@ -191,7 +191,7 @@ def _risk(prob: float, hb: float):
 # ---------------------------------------------------------------------------
 @router.post("/analyze")
 def analyze_image(file: UploadFile = File(...)):
-    with _infer_semaphore:
+    with _inference_semaphore:
         return _analyze_image(file)
 
 
@@ -306,7 +306,7 @@ def _analyze_image(file: UploadFile):
 
 @router.post("/analyze-nail")
 def analyze_nail_image(file: UploadFile = File(...), high_sensitivity: bool = False):
-    with _infer_semaphore:
+    with _inference_semaphore:
         return _analyze_nail_image(file, high_sensitivity)
 
 

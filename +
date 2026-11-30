@@ -1,0 +1,36 @@
+import io
+import sys
+sys.path.insert(0, 'app')
+
+from ml.nail_predictor import predict_nail_anemia, _load_nail_models, _rss_mb
+import psutil
+
+# Check initial RSS
+print(f'Initial RSS: {_rss_mb():.1f} MB')
+
+# Load models
+_load_nail_models()
+print(f'After model load RSS: {_rss_mb():.1f} MB')
+
+# Create a test image - 12 MP JPEG (4000x3000)
+from PIL import Image
+import numpy as np
+
+# Create a realistic nail image
+img = np.random.randint(0, 256, (4000, 3000, 3), dtype=np.uint8)
+pil_img = Image.fromarray(img, 'RGB')
+buf = io.BytesIO()
+pil_img.save(buf, format='JPEG', quality=85)
+image_bytes = buf.getvalue()
+print(f'12 MP JPEG bytes: {len(image_bytes)} bytes')
+
+# Measure memory before prediction
+print(f'Before predict RSS: {_rss_mb():.1f} MB')
+
+# Run prediction
+result = predict_nail_anemia(image_bytes, high_sensitivity=False)
+print(f'After predict RSS: {_rss_mb():.1f} MB')
+print(f'Result: {result}')
+
+# Check RSS after
+print(f'After predict (final) RSS: {_rss_mb():.1f} MB')
