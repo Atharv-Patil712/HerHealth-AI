@@ -8,7 +8,9 @@ import mr from "../locales/mr.json";
 import kn from "../locales/kn.json";
 
 const savedLang =
-  typeof window !== "undefined" ? localStorage.getItem("herhealth-lang") : null;
+  typeof window !== "undefined" && typeof window.localStorage?.getItem === "function"
+    ? window.localStorage.getItem("herhealth-lang")
+    : null;
 
 i18n
   .use(initReactI18next)
@@ -34,8 +36,8 @@ export default i18n;
 
 export const setLanguage = (lang: string) => {
   i18n.changeLanguage(lang);
-  if (typeof window !== "undefined") {
-    localStorage.setItem("herhealth-lang", lang);
+  if (typeof window !== "undefined" && typeof window.localStorage?.setItem === "function") {
+    window.localStorage.setItem("herhealth-lang", lang);
   }
 };
 

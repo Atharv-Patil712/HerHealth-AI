@@ -86,7 +86,7 @@ describe("HerHealth app shell", () => {
     renderApp("/");
 
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      /Your body keeps a quiet rhythm/i
+      /Your Health\. Your Rhythm\. Your Future\./i
     );
     expect(screen.getByText(/Image-assisted anemia screening/i)).toBeInTheDocument();
     expect(screen.getByText(/Menstrual health tracking/i)).toBeInTheDocument();

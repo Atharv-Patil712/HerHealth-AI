@@ -57,13 +57,13 @@ export const Header = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-blush/95 backdrop-blur-sm border-b border-border shadow-soft">
-      <div className="page-container flex items-center justify-between h-16">
-        <Link to="/" className="flex items-center gap-2 text-deep font-serif text-section shrink-0" aria-label="HerHealth AI home">
+      <div className="w-full max-w-[1220px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-3 h-16">
+        <Link to="/" className="flex items-center gap-2 text-deep font-serif text-section whitespace-nowrap shrink-0" aria-label="HerHealth AI home">
           <Logo />
         </Link>
 
-        {/* Desktop nav */}
-        <nav className="hidden md:flex items-center gap-1 text-sm" aria-label="Primary navigation">
+        {/* Desktop nav (collapses to hamburger below 1100px) */}
+        <nav className="hidden min-[1100px]:flex items-center gap-1 text-sm min-w-0" aria-label="Primary navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = itemActive(item.href, location);
@@ -74,10 +74,10 @@ export const Header = () => {
                 className={({ isActive }) => {
                   const a = isActive || active;
                   return [
-                    "flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors",
+                    "flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-[13px] whitespace-nowrap shrink-0 transition-colors",
                     a
                       ? "bg-deep text-white font-medium"
-                      : "text-ink/70 hover:bg-rose hover:text-deep",
+                      : "text-ink/80 hover:bg-rose hover:text-deep",
                   ]
                     .filter(Boolean)
                     .join(" ");
@@ -85,24 +85,24 @@ export const Header = () => {
                 end={item.href === "/"}
               >
                 {Icon && <Icon size={15} strokeWidth={2} className="shrink-0" />}
-                {t(item.labelKey)}
+                <span>{t(item.labelKey)}</span>
               </NavLink>
             );
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
-          {/* Language selector — desktop */}
-          <div className="relative hidden md:block">
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Language selector — desktop far right */}
+          <div className="relative hidden min-[1100px]:block shrink-0">
             <button
               onClick={() => setLangOpen((o) => !o)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs text-ink/60 hover:bg-rose hover:text-deep transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-lg border border-border bg-white text-xs font-medium text-ink whitespace-nowrap shrink-0 hover:bg-rose hover:text-deep transition-colors"
               aria-haspopup="listbox"
               aria-expanded={langOpen}
               aria-label="Select language"
             >
               <span>{currentLang.native}</span>
-              <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" className="shrink-0">
                 <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
               </svg>
             </button>
@@ -120,7 +120,7 @@ export const Header = () => {
                     onClick={() => handleLangChange(lang.code)}
                     className={[
                       "w-full text-left px-3 py-2 text-sm hover:bg-rose transition-colors",
-                      currentLang.code === lang.code ? "text-deep font-medium" : "text-ink/70",
+                      currentLang.code === lang.code ? "text-deep font-medium" : "text-ink/80",
                     ].join(" ")}
                   >
                     {lang.native}
@@ -132,7 +132,7 @@ export const Header = () => {
 
           {/* Mobile menu button */}
           <button
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-md border border-border text-ink hover:bg-rose"
+            className="min-[1100px]:hidden inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-md border border-border text-ink hover:bg-rose"
             onClick={() => { setOpen((o) => !o); setLangOpen(false); }}
             aria-expanded={open}
             aria-controls="mobile-menu"
@@ -150,7 +150,7 @@ export const Header = () => {
 
       {/* Mobile menu */}
       {open && (
-        <div id="mobile-menu" className="md:hidden border-t border-border bg-white shadow-soft">
+        <div id="mobile-menu" className="min-[1100px]:hidden border-t border-border bg-white shadow-soft">
           <nav aria-label="Mobile navigation" className="page-container py-4 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -164,7 +164,7 @@ export const Header = () => {
                     const a = isActive || active;
                     return [
                       "flex items-center gap-3 px-4 py-3 text-sm rounded-lg transition-colors",
-                      a ? "bg-deep text-white font-medium" : "text-ink/70 hover:bg-rose hover:text-deep",
+                      a ? "bg-deep text-white font-medium" : "text-ink/80 hover:bg-rose hover:text-deep",
                     ]
                       .filter(Boolean)
                       .join(" ");
@@ -180,7 +180,7 @@ export const Header = () => {
 
           {/* Mobile language selector */}
           <div className="px-4 pb-4 border-t border-border pt-4">
-            <p className="text-xs text-ink/50 uppercase tracking-wider mb-2">{t("nav.language", "Language")}</p>
+            <p className="text-xs text-ink/70 uppercase tracking-wider mb-2">{t("nav.language", "Language")}</p>
             <div className="flex flex-wrap gap-2">
               {LANGUAGES.map((lang) => (
                 <button
@@ -190,7 +190,7 @@ export const Header = () => {
                     "px-3 py-1.5 rounded-lg text-sm border transition-colors",
                     currentLang.code === lang.code
                       ? "bg-deep text-white border-deep"
-                      : "border-border text-ink/60 hover:bg-rose hover:text-deep",
+                      : "border-border text-ink/75 hover:bg-rose hover:text-deep",
                   ].join(" ")}
                 >
                   {lang.native}

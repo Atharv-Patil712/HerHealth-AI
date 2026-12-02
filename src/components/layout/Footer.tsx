@@ -22,14 +22,14 @@ const footerLinks = [
 ];
 
 export const Footer = () => (
-  <footer className="border-t border-border bg-white mt-auto">
+  <footer className="relative z-20 border-t border-border bg-white mt-auto">
     <div className="page-container py-10 md:py-16">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 mb-10">
         <div className="col-span-1 lg:col-span-2">
           <div className="flex items-center gap-2 mb-4">
             <Logo />
           </div>
-          <p className="text-sm text-ink/70 leading-relaxed max-w-xs">
+          <p className="text-sm text-ink/80 leading-[1.5] max-w-xs">
             A gentler way to understand your health, notice patterns, and take
             informed next steps. Local prototype — not a clinical tool.
           </p>
@@ -40,7 +40,7 @@ export const Footer = () => (
             <ul className="space-y-2">
               {group.items.map((item) => (
                 <li key={item.label}>
-                  <Link href={item.href} className="text-sm text-ink/70 hover:text-deep">
+                  <Link href={item.href} className="text-sm text-ink/80 hover:text-deep px-0">
                     {item.label}
                   </Link>
                 </li>
@@ -50,11 +50,11 @@ export const Footer = () => (
         ))}
       </div>
 
-      <div className="border-t border-border pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
-        <p className="text-xs text-ink/50">
+      <div className="border-t border-border pt-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <p className="text-xs text-ink/75">
           HerHealth AI &middot; Early risk awareness &amp; wellness education
         </p>
-        <p className="text-xs text-ink/50">
+        <p className="text-xs text-ink/75">
           Not a diagnostic device. Images and questionnaire answers are not a
           substitute for professional medical advice, diagnosis, or treatment.
         </p>

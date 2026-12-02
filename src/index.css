@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito+Sans:wght@400;600;700;800&display=swap");
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -11,28 +9,32 @@
     --color-rose: #f5efe6;
     --color-pink: #8c2a3a;
     --color-deep: #6e1f2d;
-    --color-cream: #fbf7f0;
+    --color-cream: #f8f4ee;
     --color-sage: #6fae7c;
-    --color-ink: #2b1d1f;
+    --color-ink: #292323;
     --color-border: #e5d9d0;
+    --font-heading: "Lora", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+    --font-body: "Nunito Sans", "Noto Sans Devanagari", "Noto Sans Kannada", system-ui,
+      -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+      sans-serif;
   }
 
   html {
-    font-size: 18px;
-    font-family: "Nunito Sans", system-ui, -apple-system, BlinkMacSystemFont,
-      "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    font-family: var(--font-body);
   }
 
   body {
     background-color: var(--color-blush);
     color: var(--color-ink);
-    line-height: 1.7;
+    font-family: var(--font-body);
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Display serif headings for editorial voice */
+  /* Unified heading font across hero, sections, cards, and footer */
   h1, h2, h3, h4, .font-serif {
-    font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+    font-family: var(--font-heading);
   }
 
   h1 {
@@ -44,7 +46,7 @@
   }
 
   h3 {
-    @apply text-section text-ink;
+    @apply tracking-tight text-ink;
   }
 
   a {
@@ -65,7 +67,7 @@
 
   .page-container {
     width: 100%;
-    max-width: 960px;
+    max-width: 1120px;
     margin: 0 auto;
     padding: 0 1.5rem;
   }
@@ -82,8 +84,8 @@
     }
   }
 
-  /* Larger tap targets for accessibility */
-  button, a, input, select, textarea {
+  /* Larger tap targets for form controls and buttons */
+  button, input, select, textarea {
     min-height: 44px;
   }
 }
@@ -107,6 +109,6 @@
   }
   .card-live:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px -8px rgba(141, 67, 95, 0.18);
+    box-shadow: 0 8px 24px -8px rgba(100, 31, 50, 0.18);
   }
 }

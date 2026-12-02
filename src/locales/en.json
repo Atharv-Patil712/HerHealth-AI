@@ -13,11 +13,13 @@
   },
   "home": {
     "hero": {
-      "heading": "Your body keeps a quiet rhythm",
-      "subtitle": "Track your cycle, learn about your health, and prepare for informed conversations with your clinician.",
+      "eyebrow": "YOUR HEALTH, UNDERSTOOD",
+      "heading": "Your Health. Your Rhythm. Your Future.",
+      "subtitle": "Understand your body, track your wellness, and make informed health decisions with HerHealth AI.",
+      "primary_cta": "Explore Your Health",
       "explore": "Start Tracking",
-      "eyebrow": "HerHealth AI",
-      "learn": "Explore Education"
+      "learn": "Explore Education",
+      "trust": "Your wellness journey, supported by intelligent health insights."
     },
     "features": {
       "tracking": {
